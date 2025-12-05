@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>高级批量图片描边工具 (双层+柔化+预览)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        .loader {
+            border: 4px solid #f3f3f3; border-top: 4px solid #6366f1; border-radius: 50%;
+            width: 24px; height: 24px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        /* 透明背景网格样式 */
+        .checkboard {
+            background-image: linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
+            background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        canvas { display: none; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto bg-white p-6 md:p-8 rounded-2xl shadow-xl">
+        <h1 class="text-3xl font-extrabold mb-2 text-indigo-700">🎨 高级批量图片描边工具</h1>
+        <p class="text-slate-500 mb-6">本地双层描边、边缘柔化，支持实时预览。数据安全不出这台电脑。</p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div class="lg:col-span-4 space-y-6 border-r border-slate-200 pr-0 lg:pr-6">
+                
+                <div class="bg-indigo-50 p-4 rounded-xl border border-indigo-100">
+                    <label class="block text-sm font-bold text-indigo-800 mb-2">📁 第一步：选择图片文件夹</label>
+                    <input type="file" id="folderInput" webkitdirectory multiple class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-bold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer"/>
+                    <p id="fileStatus" class="text-xs mt-2 text-slate-500">等待选择...</p>
+                </div>
+
+                <div class="settings-group">
+                    <h3 class="font-bold text-slate-700 mb-3 flex items-center">
+                        <span class="bg-slate-200 text-slate-600 rounded-full w-6 h-6 inline-flex items-center justify-center text-sm mr-2">1</span>
+                        外层描边 (底层)
+                    </h3>
+                    <div class="bg-slate-50 p-4 rounded-lg space-y-4">
+                        <div>
+                            <div class="flex justify-between text-xs text-slate-500 mb-1"><label>宽度</label><span id="outerWidthVal">8px</span></div>
+                            <input type="range" id="outerWidth" min="0" max="40" value="8" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                        </div>
+                        <div class="flex items-center space-x-4">
+                            <div>
+                                <label class="text-xs text-slate-500 block mb-1">颜色</label>
+                                <input type="color" id="outerColor" value="#000000" class="h-9 w-14 cursor-pointer border border-slate-300 rounded">
+                            </div>
+                            <div class="flex-1 truncate">
+                                <label class="text-xs text-slate-500 block mb-1 truncate">或使用图案 (覆盖颜色)</label>
+                                <input type="file" id="patternInput" accept="image/*" class="text-xs text-slate-500 file:mr-2 file:py-1 file:px-2 file:rounded-full file:border-0 file:bg-slate-200 file:text-slate-700 hover:file:bg-slate-300"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-group">
+                    <h3 class="font-bold text-slate-700 mb-3 flex items-center">
+                         <span class="bg-slate-200 text-slate-600 rounded-full w-6 h-6 inline-flex items-center justify-center text-sm mr-2">2</span>
+                        内层描边 (夹层)
+                    </h3>
+                    <div class="bg-slate-50 p-4 rounded-lg space-y-4">
+                        <div>
+                            <div class="flex justify-between text-xs text-slate-500 mb-1"><label>宽度 (设为0禁用)</label><span id="innerWidthVal">4px</span></div>
+                            <input type="range" id="innerWidth" min="0" max="30" value="4" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                        </div>
+                        <div>
+                            <label class="text-xs text-slate-500 block mb-1">颜色</label>
+                            <input type="color" id="innerColor" value="#ffffff" class="h-9 w-14 cursor-pointer border border-slate-300 rounded">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-group">
+                     <h3 class="font-bold text-slate-700 mb-3 flex items-center">
+                         <span class="bg-slate-200 text-slate-600 rounded-full w-6 h-6 inline-flex items-center justify-center text-sm mr-2">3</span>
+                        效果调整
+                    </h3>
+                    <div class="bg-slate-50 p-4 rounded-lg">
+                         <div>
+                            <div class="flex justify-between text-xs text-slate-500 mb-1"><label>边缘柔化 (羽化)</label><span id="blurVal">2px</span></div>
+                            <input type="range" id="blurAmount" min="0" max="20" value="2" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="lg:col-span-8 flex flex-col">
+                
+                <div class="flex-1 mb-8">
+                     <h3 class="font-bold text-xl text-slate-800 mb-4 flex items-center">
+                        👁️ 实时预览
+                        <span id="previewLoading" class="ml-3 hidden"><div class="loader w-5 h-5 border-2 border-t-indigo-600"></div></span>
+                    </h3>
+                    <div class="bg-slate-100 rounded-xl p-4 h-[400px] flex items-center justify-center border-2 border-dashed border-slate-300 checkboard relative overflow-hidden">
+                        <img id="previewImage" class="max-w-full max-h-full object-contain hidden shadow-lg rounded" alt="预览图">
+                        <p id="previewPlaceholder" class="text-slate-400 font-medium">请先在左侧选择图片文件夹...</p>
+                    </div>
+                     <p class="text-center text-xs text-slate-500 mt-2">预览仅显示第一张图片的效果。调整左侧设置可即时更新。</p>
+                </div>
+
+                <div class="bg-slate-50 p-6 rounded-xl border-t border-slate-200">
+                    <h3 class="font-bold text-lg mb-4">批量导出</h3>
+                    
+                    <div class="mb-4">
+                        <div class="flex justify-between text-sm mb-1">
+                            <span id="processStatus">准备就绪</span>
+                            <span id="processPercent">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-200 rounded-full h-3 overflow-hidden">
+                            <div id="progressBar" class="bg-indigo-600 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <button id="processBtn" disabled class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center text-lg transition">
+                        <span id="btnText">开始批量处理并下载 ZIP</span>
+                        <div id="mainLoader" class="loader ml-4 hidden"></div>
+                    </button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM 元素引用 ---
+        const UI = {
+            folderInput: document.getElementById('folderInput'),
+            fileStatus: document.getElementById('fileStatus'),
+            patternInput: document.getElementById('patternInput'),
+            // 设置控件
+            outerWidth: document.getElementById('outerWidth'), outerWidthVal: document.getElementById('outerWidthVal'),
+            outerColor: document.getElementById('outerColor'),
+            innerWidth: document.getElementById('innerWidth'), innerWidthVal: document.getElementById('innerWidthVal'),
+            innerColor: document.getElementById('innerColor'),
+            blurAmount: document.getElementById('blurAmount'), blurVal: document.getElementById('blurVal'),
+            // 预览区
+            previewImage: document.getElementById('previewImage'),
+            previewPlaceholder: document.getElementById('previewPlaceholder'),
+            previewLoading: document.getElementById('previewLoading'),
+            // 导出区
+            processBtn: document.getElementById('processBtn'),
+            btnText: document.getElementById('btnText'),
+            mainLoader: document.getElementById('mainLoader'),
+            progressBar: document.getElementById('progressBar'),
+            processStatus: document.getElementById('processStatus'),
+            processPercent: document.getElementById('processPercent'),
+            // 所有输入控件的集合，用于监听变化
+            settingsInputs: document.querySelectorAll('.settings-group input')
+        };
+
+        // --- 应用状态 ---
+        let state = {
+            files: [],
+            firstFile: null,
+            patternImage: null,
+            isProcessing: false
+        };
+
+        // --- 工具函数：更新滑块数值显示 ---
+        const linkSlider = (input, display, unit = 'px') => {
+            input.addEventListener('input', () => display.textContent = input.value + unit);
+        };
+        linkSlider(UI.outerWidth, UI.outerWidthVal);
+        linkSlider(UI.innerWidth, UI.innerWidthVal);
+        linkSlider(UI.blurAmount, UI.blurVal);
+
+
+        // --- 核心：图像处理算法 (支持双层和柔化) ---
+        async function generateOutlinedImage(imgFile, settings, isPreview = false) {
+             // 如果是预览模式，使用较低的分辨率以提高性能
+            const MAX_PREVIEW_DIM = 600;
+
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    // 1. 计算画布尺寸和缩放
+                    let scale = 1;
+                    if (isPreview && (img.width > MAX_PREVIEW_DIM || img.height > MAX_PREVIEW_DIM)) {
+                        scale = Math.min(MAX_PREVIEW_DIM / img.width, MAX_PREVIEW_DIM / img.height);
+                    }
+                    const scaledWidth = img.width * scale;
+                    const scaledHeight = img.height * scale;
+
+                    const outerW = parseInt(settings.outerWidth) * scale;
+                    const innerW = parseInt(settings.innerWidth) * scale;
+                    const blur = parseInt(settings.blurAmount) * scale;
+
+                    // 画布需要留出足够的边距：(外描边 + 内描边) + 柔化产生的额外模糊区域
+                    const padding = Math.ceil(outerW + innerW + blur * 2);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = scaledWidth + padding * 2;
+                    canvas.height = scaledHeight + padding * 2;
+                    const ctx = canvas.getContext('2d');
+
+                    // 图像在画布上的中心位置
+                    const centerX = canvas.width / 2;
+                    const centerY = canvas.height / 2;
+                    const imgDrawX = centerX - scaledWidth / 2;
+                    const imgDrawY = centerY - scaledHeight / 2;
+
+                    // --- 辅助函数：生成单层实心剪影 ---
+                    // 使用多重偏移绘制 (Sticker Effect)，并加入轻微模糊使连接处平滑
+                    function createSilhouetteLayer(spreadRadius, fillStyle) {
+                        const tempC = document.createElement('canvas');
+                        tempC.width = canvas.width; tempC.height = canvas.height;
+                        const tempCtx = tempC.getContext('2d');
+                        
+                        // 关键：在生成剪影时就应用一点模糊，填补空隙，让边缘更圆润
+                        tempCtx.shadowBlur = spreadRadius > 2 ? 2 : 0; 
+                        tempCtx.shadowColor = 'black'; // 颜色不重要，反正后面会覆盖
+
+                        // 提高绘制密度到 72 次 (每 5 度)，使边缘极度平滑
+                        const steps = 72; 
+                        for (let i = 0; i < steps; i++) {
+                            const angle = (i * 2 * Math.PI) / steps;
+                            const xOff = Math.cos(angle) * spreadRadius;
+                            const yOff = Math.sin(angle) * spreadRadius;
+                            // 将原图绘制在偏移位置
+                            tempCtx.drawImage(img, imgDrawX + xOff, imgDrawY + yOff, scaledWidth, scaledHeight);
+                        }
+
+                        // 填充模式：只保留重叠部分，替换为目标颜色/图案
+                        tempCtx.globalCompositeOperation = 'source-in';
+                        tempCtx.fillStyle = fillStyle;
+                        // 清除阴影设置，进行纯色填充
+                        tempCtx.shadowBlur = 0; 
+                        tempC.getContext('2d').fillRect(0, 0, tempC.width, tempC.height);
+                        return tempC;
+                    }
+
+                    // 2. 绘制流程
+                    
+                    // 如果有柔化，先设置全局滤镜
+                    if (blur > 0) ctx.filter = `blur(${blur}px)`;
+
+                    // A. 绘制外层 (底层)
+                    if (outerW > 0) {
+                        const totalSpread = outerW + innerW;
+                        let outerFill = settings.outerColor;
+                        if (settings.patternImage) {
+                            // 如果有图案，创建图案填充
+                            outerFill = ctx.createPattern(settings.patternImage, 'repeat');
+                        }
+                        const outerLayer = createSilhouetteLayer(totalSpread, outerFill);
+                        ctx.drawImage(outerLayer, 0, 0);
+                    }
+
+                    // B. 绘制内层 (夹层) - 叠加在外层之上
+                    if (innerW > 0) {
+                        const innerLayer = createSilhouetteLayer(innerW, settings.innerColor);
+                        ctx.drawImage(innerLayer, 0, 0);
+                    }
+
+                    // 关闭滤镜，准备绘制清晰的原图
+                    if (blur > 0) ctx.filter = 'none';
+
+                    // C. 绘制原图 (顶层)
+                    ctx.drawImage(img, imgDrawX, imgDrawY, scaledWidth, scaledHeight);
+
+                    resolve(canvas.toDataURL('image/png'));
+                };
+                // 读取文件
+                img.src = URL.createObjectURL(imgFile);
+            });
+        }
+
+        // --- 功能：更新预览 ---
+        let previewDebounceTimer;
+        async function updatePreview() {
+            if (!state.firstFile) return;
+            
+            UI.previewLoading.classList.remove('hidden');
+            UI.previewPlaceholder.classList.add('hidden');
+            
+            // 防抖动，避免频繁计算
+            clearTimeout(previewDebounceTimer);
+            previewDebounceTimer = setTimeout(async () => {
+                const settings = getCurrentSettings();
+                const dataUrl = await generateOutlinedImage(state.firstFile, settings, true); // true 表示预览模式
+                UI.previewImage.src = dataUrl;
+                UI.previewImage.classList.remove('hidden');
+                UI.previewLoading.classList.add('hidden');
+            }, 100); // 100ms 延迟
+        }
+
+        // --- 功能：获取当前设置 ---
+        function getCurrentSettings() {
+            return {
+                outerWidth: UI.outerWidth.value,
+                outerColor: UI.outerColor.value,
+                innerWidth: UI.innerWidth.value,
+                innerColor: UI.innerColor.value,
+                blurAmount: UI.blurAmount.value,
+                patternImage: state.patternImage
+            };
+        }
+
+
+        // --- 事件监听 ---
+
+        // 1. 文件夹选择
+        UI.folderInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            state.files = files.filter(f => f.type === 'image/png' || f.name.toLowerCase().endsWith('.png'));
+            
+            if (state.files.length > 0) {
+                state.firstFile = state.files[0];
+                UI.fileStatus.innerHTML = `✅ 已选中 ${state.files.length} 张 PNG 图片`;
+                UI.fileStatus.className = "text-xs mt-2 text-green-600 font-medium";
+                UI.processBtn.disabled = false;
+                // 立即触发预览
+                updatePreview();
+            } else {
+                state.firstFile = null;
+                UI.fileStatus.innerHTML = `❌ 未找到 PNG 图片，请重新选择`;
+                UI.fileStatus.className = "text-xs mt-2 text-red-500";
+                UI.processBtn.disabled = true;
+                UI.previewImage.classList.add('hidden');
+                UI.previewPlaceholder.classList.remove('hidden');
+            }
+        });
+
+        // 2. 图案上传
+        UI.patternInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const img = new Image();
+                img.onload = () => { 
+                    state.patternImage = img; 
+                    updatePreview(); // 图案加载完后更新预览
+                };
+                img.src = URL.createObjectURL(file);
+            } else {
+                state.patternImage = null;
+                updatePreview();
+            }
+        });
+
+        // 3. 所有设置项的实时预览监听
+        UI.settingsInputs.forEach(input => {
+            // 使用 input 事件以实现拖动滑块时的实时反馈
+            input.addEventListener('input', updatePreview);
+        });
+
+
+        // 4. 批量处理按钮点击
+        UI.processBtn.addEventListener('click', async () => {
+            if (state.files.length === 0 || state.isProcessing) return;
+
+            state.isProcessing = true;
+            UI.processBtn.disabled = true;
+            UI.mainLoader.classList.remove('hidden');
+            UI.btnText.textContent = "正在处理中，请稍候...";
+            UI.processStatus.textContent = "初始化...";
+            
+            const zip = new JSZip();
+            const outputFolder = zip.folder("outlined_images");
+            const settings = getCurrentSettings();
+
+            const total = state.files.length;
+            for (let i = 0; i < total; i++) {
+                const file = state.files[i];
+                UI.processStatus.textContent = `正在处理: ${file.name} (${i + 1}/${total})`;
+                const percent = Math.round(((i + 1) / total) * 100);
+                UI.progressBar.style.width = `${percent}%`;
+                UI.processPercent.textContent = `${percent}%`;
+
+                // 生成完整分辨率的图片 (isPreview = false)
+                const dataUrl = await generateOutlinedImage(file, settings, false);
+                const base64Data = dataUrl.split(',')[1];
+                outputFolder.file(file.name, base64Data, {base64: true});
+
+                // 稍微让渡主线程，防止UI卡死
+                await new Promise(r => setTimeout(r, 20));
+            }
+
+            UI.processStatus.textContent = "正在打包 ZIP 文件...";
+            const zipContent = await zip.generateAsync({type:"blob"});
+            
+            // 触发下载
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(zipContent);
+            a.download = "batch_outlined_images.zip";
+            a.click();
+
+            // 恢复状态
+            state.isProcessing = false;
+            UI.processBtn.disabled = false;
+            UI.mainLoader.classList.add('hidden');
+            UI.btnText.textContent = "开始批量处理并下载 ZIP";
+            UI.processStatus.textContent = "✅ 处理完成！已开始下载。";
+        });
+
+    </script>
+</body>
+</html>
